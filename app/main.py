@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 from app.database import Base, engine
 from app.models.ticket import Ticket
+from app.routes.tickets import router as ticket_router
 
 app = FastAPI(
     title="Customer Support Resolution Agent",
@@ -12,6 +13,7 @@ app = FastAPI(
 
 Base.metadata.create_all(bind=engine)
 
+app.include_router(ticket_router)
 
 @app.get("/")
 def home():
