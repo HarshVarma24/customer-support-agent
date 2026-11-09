@@ -1,9 +1,8 @@
 import json
+# pyrefly: ignore[missing-import]
 import ollama
 
-from app.services.tools import get_order_details
-
-
+from app.services.tools import get_order_details, search_return_policy
 # Tell Qwen which tools are available
 tools = [
     {
@@ -22,8 +21,30 @@ tools = [
                 "required": ["order_id"]
             }
         }
+    },
+        {
+        "type": "function",
+        "function": {
+            "name": "search_return_policy",
+            "description": "Search return policy using product category",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "category": {
+                        "type": "string",
+                        "description": "Product category, such as electronics or clothing"
+                    }
+                },
+                "required": ["category"]
+            }
+        }
     }
 ]
+
+available_functions = {
+    "get_order_details": get_order_details,
+    "search_return_policy": search_return_policy
+}
 
 
 def generate_response(customer_message: str):
@@ -33,9 +54,14 @@ def generate_response(customer_message: str):
             "role": "system",
             "content": """
             You are an e-commerce customer support assistant.
-            Use available tools when you need order information.
-            Never invent order details.
-            Be polite and concise.
+
+            Rules:
+            1. Be polite and concise.
+            2. Never invent order details.
+            3. Use tools whenever business information is required.
+            4. Use the category returned by order lookup
+               when searching its return policy.
+            5. Never promise refunds without verification.
             """
         },
         {
@@ -44,39 +70,49 @@ def generate_response(customer_message: str):
         }
     ]
 
-    # First call: let Qwen decide whether to use a tool
-    response = ollama.chat(
-        model="qwen3:4b",
-        messages=messages,
-        tools=tools
-    )
+    max_iterations = 5
 
-    # Check whether Qwen requested a tool
-    if response.message.tool_calls:
+    for _ in range(max_iterations):
 
-        messages.append(response.message)
-
-        for tool_call in response.message.tool_calls:
-
-            if tool_call.function.name == "get_order_details":
-
-                arguments = tool_call.function.arguments
-
-                result = get_order_details(
-                    arguments["order_id"]
-                )
-
-                # Send tool result back to Qwen
-                messages.append({
-                    "role": "tool",
-                    "name": "get_order_details",
-                    "content": json.dumps(result)
-                })
-
-        # Second call: generate final answer using tool result
         response = ollama.chat(
             model="qwen3:4b",
-            messages=messages
+            messages=messages,
+            tools=tools
         )
 
-    return response.message.content
+        # If no tool call, return the final answer
+        if not response.message.tool_calls:
+            return response.message.content
+
+        # Store assistant's tool-call message
+        messages.append(response.message)
+
+        # Execute requested tools
+        for tool_call in response.message.tool_calls:
+
+            function_name = tool_call.function.name
+
+            function_to_call = available_functions.get(
+                function_name
+            )
+
+            if function_to_call is None:
+                result = {"error": "Unknown tool requested"}
+
+            else:
+                try:
+                    arguments = tool_call.function.arguments
+
+                    result = function_to_call(**arguments)
+
+                except Exception as e:
+                    result = {"error": str(e)}
+
+            # Send result back to the LLM
+            messages.append({
+                "role": "tool",
+                "name": function_name,
+                "content": json.dumps(result)
+            })
+
+    return "Unable to complete the request. Please try again."
