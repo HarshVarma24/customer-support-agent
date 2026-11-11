@@ -1,3 +1,4 @@
+# pyrefly: ignore[missing-import]
 from sqlalchemy import text
 from app.database import engine
 
