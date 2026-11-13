@@ -1,7 +1,9 @@
 from app.services.agent import generate_response
 
-response = generate_response(
-    "Check order ORD101 and tell me its return policy."
-)
+thread = "customer_101"
 
-print(response)
+response3 = generate_response(
+    "What is its return policy?",
+    "customer_202"
+)
+print("Response 3:", response3)
