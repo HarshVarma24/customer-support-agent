@@ -1,10 +1,6 @@
-from app.services.llm import generate_response
+from app.services.tools import search_return_policy
 
-response = generate_response(
-    "Can you check the status of order ORD999?"
-)
-
-print("\nAgent Response:")
-print(response)
-print("harsh varma")
-
+if __name__ == "__main__":
+    print(search_return_policy("electronics"))
+    print(search_return_policy("clothing"))
+    print(search_return_policy("furniture"))

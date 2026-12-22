@@ -13,9 +13,6 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 # pyrefly: ignore[missing-import]
 from langgraph.checkpoint.memory import InMemorySaver
-# pyrefly: ignore[missing-import]
-from langchain_core.messages import SystemMessage
-
 
 from app.services.tools import (
     get_order_details,
@@ -47,26 +44,26 @@ llm = ChatOllama(
 
 llm_with_tools = llm.bind_tools(tools)
 
-#Define chatbot node
-def chatbot(state: AgentState):
-    messages = state["messages"]
+SYSTEM_PROMPT = (
+    "You are a concise e-commerce customer support assistant. "
+    "Use tools for order details and return policies. "
+    "Never invent business information. "
+    "Never promise refunds without verification."
+)
 
-    if len(messages) == 1:
-        messages = [
-            SystemMessage(
-                content="You are a concise e-commerce customer support assistant. "
-                        "Use tools for order details and return policies. "
-                        "Never invent business information."
-            )
-        ] + messages
+def chatbot(state: AgentState):
+    messages = [
+        SystemMessage(content=SYSTEM_PROMPT)
+    ] + state["messages"]
 
     response = llm_with_tools.invoke(messages)
+
     return {"messages": [response]}
 
 #Build graph
 builder = StateGraph(AgentState)
 
-builder.add_node("chatbot", chatbot)
+builder.add_node("chatbot", chatbot) 
 builder.add_node("tools", ToolNode(tools))
 
 builder.add_edge(START, "chatbot")
@@ -87,7 +84,8 @@ def generate_response(message: str, thread_id: str):
     config = {
         "configurable": {
             "thread_id": thread_id
-        }
+        },
+        "recursion_limit": 15
     }
 
     result = graph.invoke(

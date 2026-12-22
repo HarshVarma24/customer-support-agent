@@ -7,3 +7,4 @@ response3 = generate_response(
     "customer_202"
 )
 print("Response 3:", response3)
+

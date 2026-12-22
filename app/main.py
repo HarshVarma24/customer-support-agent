@@ -11,7 +11,8 @@ app = FastAPI(
     description="AI-assisted customer support backend",
     version="1.0.0"
 )
-
+from app.models.order import Order
+from app.models.return_policy import ReturnPolicy
 Base.metadata.create_all(bind=engine)
 
 app.include_router(ticket_router)
