@@ -1,6 +1,7 @@
-from app.services.tools import search_return_policy
+from app.services.tools import check_refund_eligibility
 
 if __name__ == "__main__":
-    print(search_return_policy("electronics"))
-    print(search_return_policy("clothing"))
-    print(search_return_policy("furniture"))
+    print("ORD101:", check_refund_eligibility("ORD101"))
+    print("ORD102:", check_refund_eligibility("ORD102"))
+    print("ORD103:", check_refund_eligibility("ORD103"))
+    print("ORD999:", check_refund_eligibility("ORD999"))

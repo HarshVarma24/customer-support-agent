@@ -16,7 +16,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.services.tools import (
     get_order_details,
-    search_return_policy
+    search_return_policy,
+    check_refund_eligibility
 )
 
 #Define tools
@@ -26,11 +27,22 @@ def order_lookup(order_id: str) -> dict:
     return get_order_details(order_id)
 
 @tool
+def refund_eligibility_lookup(order_id: str) -> dict:
+    """Check whether an order is preliminarily eligible
+    for a refund based on its status and return policy.
+    This tool does not approve or process refunds."""
+    return check_refund_eligibility(order_id)
+
+@tool
 def return_policy_lookup(category: str) -> dict:
     """Retrieve the return policy for a product category."""
     return search_return_policy(category)
 
-tools = [order_lookup, return_policy_lookup]
+tools = [
+    order_lookup,
+    return_policy_lookup,
+    refund_eligibility_lookup
+]
 
 #Define state
 class AgentState(TypedDict):
@@ -46,9 +58,12 @@ llm_with_tools = llm.bind_tools(tools)
 
 SYSTEM_PROMPT = (
     "You are a concise e-commerce customer support assistant. "
-    "Use tools for order details and return policies. "
+    "Use tools to retrieve order details and return policies. "
+    "Always use refund_eligibility_lookup to evaluate refund requests. "
     "Never invent business information. "
-    "Never promise refunds without verification."
+    "Refund eligibility does not mean refund approval. "
+    "Communicate applicable conditions and approval requirements. "
+    "Never claim that a refund has been processed."
 )
 
 def chatbot(state: AgentState):

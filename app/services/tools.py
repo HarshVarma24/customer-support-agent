@@ -1,6 +1,7 @@
 from app.database import SessionLocal
 from app.models.order import Order
 from app.models.return_policy import ReturnPolicy
+from datetime import date
 
 def get_order_details(order_id: str):
     """Retrieve order details from the MySQL database."""
@@ -41,3 +42,59 @@ def search_return_policy(category: str):
             "refund_available": policy.refund_available,
             "conditions": policy.conditions
         }
+
+def check_refund_eligibility(order_id: str):
+    """Check preliminary refund eligibility for an order."""
+
+    order = get_order_details(order_id)
+
+    if "error" in order:
+        return order
+    
+    if order["status"] != "delivered":
+        return{
+            "eligible": False,
+            "reason": "Order has not been delivered. Manual review required."
+        }
+
+    policy = search_return_policy(order["category"])
+
+    if "error" in policy:
+        return policy
+
+    if not policy["refund_available"]:
+        return{
+            "eligible": False,
+            "reason": "Refund is not permitted under the return policy."
+        }
+
+    if not order["delivery_date"]:
+        return{
+            "eligible": None,
+            "reason": "Delivery date is unavailable."
+        }
+    
+    delivery_date = date.fromisoformat(order["delivery_date"])
+
+    days_since_delivery = (date.today() - delivery_date).days
+
+    if days_since_delivery < 0:
+        return {
+            "eligible": None,
+            "reason": "Invalid delivery date. Manual review required."
+        }
+    
+    if days_since_delivery > policy["return_period"]:
+        return {
+            "eligible": False,
+            "reason": "Order return window has expired."
+        }
+
+    return {
+        "eligible": True,
+        "order_id": order["order_id"],
+        "days_since_delivery": days_since_delivery,
+        "return_period": policy["return_period"],
+        "conditions": policy["conditions"],
+        "approval_required": True
+    }
