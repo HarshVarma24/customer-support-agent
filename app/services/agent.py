@@ -13,6 +13,7 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 # pyrefly: ignore[missing-import]
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import interrupt, Command
 
 from app.services.tools import (
     get_order_details,
@@ -38,10 +39,42 @@ def return_policy_lookup(category: str) -> dict:
     """Retrieve the return policy for a product category."""
     return search_return_policy(category)
 
+@tool
+def request_refund(order_id: str) -> dict:
+    """Request human approval for a refund when the customer
+    explicitly asks to initiate a refund."""
+
+    eligibility = check_refund_eligibility(order_id)
+
+    
+    if eligibility.get("eligible") is not True:
+        return eligibility
+
+    decision = interrupt({
+        "action": "refund_approval",
+        "order_id": order_id,
+        "eligibility": eligibility,
+        "message": "Human approval required for refund."
+    })
+
+    if decision is True:
+        return {
+            "order_id": order_id,
+            "status": "approved",
+            "message": "Refund request approved in simulation."
+        }
+
+    return {
+        "order_id": order_id,
+        "status": "rejected",
+        "message": "Refund request rejected by reviewer."
+    }
+
 tools = [
     order_lookup,
     return_policy_lookup,
-    refund_eligibility_lookup
+    refund_eligibility_lookup,
+    request_refund
 ]
 
 #Define state
@@ -59,11 +92,13 @@ llm_with_tools = llm.bind_tools(tools)
 SYSTEM_PROMPT = (
     "You are a concise e-commerce customer support assistant. "
     "Use tools to retrieve order details and return policies. "
-    "Always use refund_eligibility_lookup to evaluate refund requests. "
+    "Use refund_eligibility_lookup for eligibility inquiries. "
+    "Use request_refund only when the customer explicitly "
+    "requests to initiate a refund. "
     "Never invent business information. "
-    "Refund eligibility does not mean refund approval. "
-    "Communicate applicable conditions and approval requirements. "
-    "Never claim that a refund has been processed."
+    "Never bypass human approval. "
+    "Never claim that actual money has been refunded. "
+    "Refund approvals are simulated."
 )
 
 def chatbot(state: AgentState):
@@ -97,19 +132,57 @@ graph = builder.compile(
 #Generate response
 def generate_response(message: str, thread_id: str):
     config = {
-        "configurable": {
-            "thread_id": thread_id
-        },
+        "configurable": {"thread_id": thread_id},
         "recursion_limit": 15
     }
 
+    if graph.get_state(config).next:
+        return {
+            "status": "pending",
+            "thread_id": thread_id,
+            "message": "An existing workflow requires attention."
+        }
+
     result = graph.invoke(
-        {
-            "messages": [
-                ("human", message)
-            ]
-        },
+        {"messages": [("human", message)]},
         config=config
     )
 
-    return result["messages"][-1].content
+    return process_result(result, thread_id)
+
+
+def process_result(result: dict, thread_id: str):
+
+    if "__interrupt__" in result:
+        return {
+            "status": "pending_approval",
+            "thread_id": thread_id,
+            "approval_request": result["__interrupt__"][0].value
+        }
+
+    return {
+        "status": "completed",
+        "thread_id": thread_id,
+        "response": result["messages"][-1].content
+    }
+
+def resume_response(thread_id: str, approved: bool):
+
+    config = {
+        "configurable": {"thread_id": thread_id},
+        "recursion_limit": 15
+    }
+
+    state = graph.get_state(config)
+
+    if not any(task.interrupts for task in state.tasks):
+        raise ValueError("No pending approval for this thread.")
+
+    result = graph.invoke(
+        Command(resume=approved),
+        config=config
+    )
+
+    return process_result(result, thread_id)
+
+

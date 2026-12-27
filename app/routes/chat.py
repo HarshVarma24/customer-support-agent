@@ -1,21 +1,38 @@
-# pyrefly: ignore[missing-import]
 from fastapi import APIRouter, HTTPException
-from app.schemas.chat import ChatRequest, ChatResponse
-from app.services.agent import generate_response
+from app.schemas.chat import ChatRequest, ChatResponse, ApprovalRequest
+from app.services.agent import generate_response, resume_response
 
-router = APIRouter(prefix="/chat",tags=["Chat"])
+router = APIRouter(prefix="/chat", tags=["Chat"])
+
 
 @router.post("/", response_model=ChatResponse)
 def chat(request: ChatRequest):
     try:
-        answer = generate_response(
+        return generate_response(
             request.message,
             request.thread_id
         )
-        return ChatResponse(response=answer)
-    
     except Exception:
         raise HTTPException(
             status_code=500,
             detail="Agent failed to process request"
+        )
+
+
+@router.post("/approve", response_model=ChatResponse)
+def approve(request: ApprovalRequest):
+    try:
+        return resume_response(
+            request.thread_id,
+            request.approved
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to resume workflow"
         )
