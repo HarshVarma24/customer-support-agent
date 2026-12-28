@@ -14,11 +14,15 @@ from langgraph.prebuilt import ToolNode, tools_condition
 # pyrefly: ignore[missing-import]
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import interrupt, Command
+from langchain_core.tools import InjectedToolCallId
+from langchain_core.runnables import RunnableConfig
 
 from app.services.tools import (
     get_order_details,
     search_return_policy,
-    check_refund_eligibility
+    check_refund_eligibility,
+    create_refund_request,
+    update_refund_status
 )
 
 #Define tools
@@ -40,35 +44,42 @@ def return_policy_lookup(category: str) -> dict:
     return search_return_policy(category)
 
 @tool
-def request_refund(order_id: str) -> dict:
-    """Request human approval for a refund when the customer
-    explicitly asks to initiate a refund."""
+def request_refund(
+    order_id: str,
+    tool_call_id: Annotated[str, InjectedToolCallId],
+    config: RunnableConfig
+) -> dict:
+    """Request human approval when the customer explicitly
+    asks to initiate a refund."""
+
+    thread_id = config["configurable"]["thread_id"]
 
     eligibility = check_refund_eligibility(order_id)
 
-    
     if eligibility.get("eligible") is not True:
         return eligibility
 
+    refund = create_refund_request(
+        order_id=eligibility["order_id"],
+        thread_id=thread_id,
+        operation_id=f"{thread_id}:{tool_call_id}",
+        reason="Customer requested a refund"
+    )
+
     decision = interrupt({
         "action": "refund_approval",
+        "refund_id": refund["refund_id"],
         "order_id": order_id,
         "eligibility": eligibility,
         "message": "Human approval required for refund."
     })
 
-    if decision is True:
-        return {
-            "order_id": order_id,
-            "status": "approved",
-            "message": "Refund request approved in simulation."
-        }
+    result = update_refund_status(
+        refund["refund_id"],
+        decision
+    )
 
-    return {
-        "order_id": order_id,
-        "status": "rejected",
-        "message": "Refund request rejected by reviewer."
-    }
+    return result
 
 tools = [
     order_lookup,

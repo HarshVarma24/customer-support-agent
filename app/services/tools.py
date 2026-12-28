@@ -2,6 +2,11 @@ from app.database import SessionLocal
 from app.models.order import Order
 from app.models.return_policy import ReturnPolicy
 from datetime import date
+from app.models.refund_request import RefundRequest
+from sqlalchemy.sql import func
+from typing import Optional
+from sqlalchemy.exc import IntegrityError
+
 
 def get_order_details(order_id: str):
     """Retrieve order details from the MySQL database."""
@@ -98,3 +103,81 @@ def check_refund_eligibility(order_id: str):
         "conditions": policy["conditions"],
         "approval_required": True
     }
+
+def create_refund_request(
+    order_id: str,
+    thread_id: str,
+    operation_id: str,
+    reason: Optional[str] = None
+):
+    with SessionLocal() as db:
+
+        existing = db.query(RefundRequest).filter(
+            RefundRequest.operation_id == operation_id
+        ).first()
+
+        if existing:
+            return {
+                "refund_id": existing.id,
+                "status": existing.status
+            }
+
+        refund = RefundRequest(
+            order_id=order_id,
+            thread_id=thread_id,
+            operation_id=operation_id,
+            reason=reason,
+            status="pending"
+        )
+
+        db.add(refund)
+
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+
+            refund = db.query(RefundRequest).filter(
+                RefundRequest.operation_id == operation_id
+            ).first()
+
+            if refund is None:
+                raise
+
+        db.refresh(refund)
+
+        return {
+            "refund_id": refund.id,
+            "status": refund.status
+        }
+        
+def update_refund_status(refund_id: int, approved: bool):
+
+    with SessionLocal() as db:
+
+        refund = db.query(RefundRequest).filter(
+            RefundRequest.id == refund_id
+        ).with_for_update().first()
+
+        if refund is None:
+            return {"error": "Refund request not found"}
+
+        if refund.status != "pending":
+            return {
+                "refund_id": refund.id,
+                "status": refund.status,
+                "message": "Request already reviewed"
+            }
+
+        refund.status = "approved" if approved else "rejected"
+        refund.reviewed_at = func.now()
+
+        db.commit()
+        db.refresh(refund)
+
+        return {
+            "refund_id": refund.id,
+            "order_id": refund.order_id,
+            "status": refund.status
+        }
+        

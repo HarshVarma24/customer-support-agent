@@ -1,7 +1,11 @@
-from app.services.tools import check_refund_eligibility
+from app.services.tools import create_refund_request
 
 if __name__ == "__main__":
-    print("ORD101:", check_refund_eligibility("ORD101"))
-    print("ORD102:", check_refund_eligibility("ORD102"))
-    print("ORD103:", check_refund_eligibility("ORD103"))
-    print("ORD999:", check_refund_eligibility("ORD999"))
+    for i in range(2):
+        result = create_refund_request(
+            order_id="ORD103",
+            thread_id="idempotency_test",
+            operation_id="test_call_001"
+        )
+
+        print(result)

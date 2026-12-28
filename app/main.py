@@ -5,6 +5,7 @@ from app.database import Base, engine
 from app.models.ticket import Ticket
 from app.routes.tickets import router as ticket_router
 from app.routes.chat import router as chat_router
+from app.models.refund_request import RefundRequest
 
 app = FastAPI(
     title="Customer Support Resolution Agent",
@@ -21,7 +22,6 @@ app.include_router(chat_router)
 @app.get("/")
 def home():
     return {"message": "Customer Support Agent API is running"}
-
 
 @app.get("/health")
 def health_check():
