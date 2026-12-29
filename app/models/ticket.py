@@ -1,5 +1,5 @@
 # pyrefly: ignore[missing-import]
-from sqlalchemy import Column, Integer, String, Text, DateTime
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey
 # pyrefly: ignore[missing-import]
 from sqlalchemy.sql import func
 from app.database import Base
@@ -22,4 +22,11 @@ class Ticket(Base):
     created_at = Column(
         DateTime,
         server_default=func.now()
+    )
+
+    order_id = Column(
+        String(50),
+        ForeignKey("orders.order_id"),
+        nullable=True,
+        index=True
     )

@@ -6,7 +6,7 @@ from app.models.refund_request import RefundRequest
 from sqlalchemy.sql import func
 from typing import Optional
 from sqlalchemy.exc import IntegrityError
-
+from app.models.ticket import Ticket
 
 def get_order_details(order_id: str):
     """Retrieve order details from the MySQL database."""
@@ -180,4 +180,45 @@ def update_refund_status(refund_id: int, approved: bool):
             "order_id": refund.order_id,
             "status": refund.status
         }
-        
+
+def create_support_ticket(
+    customer_name: str,
+    customer_email: str,
+    subject: str,
+    description: str,
+    category: str = "general",
+    order_id: Optional[str] = None
+):
+    with SessionLocal() as db:
+
+        if order_id is not None:
+            order_id = order_id.strip().upper()
+
+            order = db.query(Order).filter(
+                Order.order_id == order_id
+            ).first()
+
+            if order is None:
+                return {"error": "Order not found"}
+
+        ticket = Ticket(
+            customer_name=customer_name,
+            customer_email=customer_email,
+            subject=subject,
+            description=description,
+            category=category,
+            order_id=order_id,
+            status="open"
+        )
+
+        db.add(ticket)
+        db.commit()
+        db.refresh(ticket)
+
+        return {
+            "ticket_id": ticket.id,
+            "order_id": ticket.order_id,
+            "subject": ticket.subject,
+            "category": ticket.category,
+            "status": ticket.status
+        }

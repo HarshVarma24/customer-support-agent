@@ -1,11 +1,13 @@
-from app.services.tools import create_refund_request
+from app.services.tools import create_support_ticket
 
 if __name__ == "__main__":
-    for i in range(2):
-        result = create_refund_request(
-            order_id="ORD103",
-            thread_id="idempotency_test",
-            operation_id="test_call_001"
-        )
 
-        print(result)
+    result = create_support_ticket(
+        customer_name="Test Customer",
+        customer_email="test@example.com",
+        subject="Damaged laptop received",
+        description="Customer received a laptop with a damaged screen.",
+        category="damaged_product"
+    )
+
+    print(result)

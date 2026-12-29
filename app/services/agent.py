@@ -16,6 +16,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import interrupt, Command
 from langchain_core.tools import InjectedToolCallId
 from langchain_core.runnables import RunnableConfig
+from app.services.tools import create_support_ticket
+from typing import Optional
 
 from app.services.tools import (
     get_order_details,
@@ -81,11 +83,33 @@ def request_refund(
 
     return result
 
+@tool
+def escalate_issue(
+    customer_name: str,
+    customer_email: str,
+    subject: str,
+    description: str,
+    category: str = "general",
+    order_id: Optional[str] = None
+) -> dict:
+    """Create a support ticket for an unresolved customer issue.
+    Include the order ID when the issue is related to an order."""
+
+    return create_support_ticket(
+        customer_name=customer_name,
+        customer_email=customer_email,
+        subject=subject,
+        description=description,
+        category=category,
+        order_id=order_id
+    )
+
 tools = [
     order_lookup,
     return_policy_lookup,
     refund_eligibility_lookup,
-    request_refund
+    request_refund,
+    escalate_issue
 ]
 
 #Define state
@@ -102,22 +126,58 @@ llm_with_tools = llm.bind_tools(tools)
 
 SYSTEM_PROMPT = (
     "You are a concise e-commerce customer support assistant. "
+
+    # Order and policy retrieval
     "Use tools to retrieve order details and return policies. "
+    "Retrieve order details to identify the product category "
+    "before looking up its return policy when the order ID is available. "
+    "Do not confuse product names with product categories. "
+    "Never invent business information or replacement policies. "
+
+    # Refund management
     "Use refund_eligibility_lookup for eligibility inquiries. "
     "Use request_refund only when the customer explicitly "
     "requests to initiate a refund. "
-    "Never invent business information. "
     "Never bypass human approval. "
     "Never claim that actual money has been refunded. "
-    "Refund approvals are simulated."
+    "Refund approvals are simulated. "
+
+    # Ticket creation and escalation
+    "Escalate unresolved customer issues using escalate_issue. "
+    "If a customer requests a replacement, use escalate_issue "
+    "once the required customer details are available. "
+    "Ask for missing information before creating a ticket. "
+    "Never invent customer names or email addresses. "
+    "Use only these ticket categories: general, order, "
+    "return, refund, damaged_product. "
+    "Do not create tickets for issues you can resolve directly. "
+
+    # Action verification
+    "Never claim that an issue has been escalated unless "
+    "escalate_issue has successfully returned a ticket ID. "
+    "Always include the actual ticket ID after successful escalation. "
+    "Never claim that an action has been completed without "
+    "a successful tool execution result. "
+    "If a tool fails, communicate the failure accurately. "
+
+    # Response formatting
+    "Keep responses concise, professional, and factual. "
+    "Do not include internal reasoning or final_answer tags. "
+
+    "Include the order ID as a separate tool argument "
+    "when creating an order-related support ticket. "
+    "Keep the ticket subject short and descriptive. "
+    "Keep the description focused on the customer's complaint. "
+    "Do not invent order IDs. "
 )
 
 def chatbot(state: AgentState):
-    messages = [
-        SystemMessage(content=SYSTEM_PROMPT)
-    ] + state["messages"]
+    messages = [SystemMessage(content=SYSTEM_PROMPT)] + state["messages"]
 
     response = llm_with_tools.invoke(messages)
+
+    print("Tool calls:", response.tool_calls)
+    print("LLM response:", response.content)
 
     return {"messages": [response]}
 

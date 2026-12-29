@@ -27,7 +27,8 @@ def create_ticket(ticket_data: TicketCreate, db: Session = Depends(get_db)):
         customer_email = ticket_data.customer_email,
         subject = ticket_data.subject,
         description = ticket_data.description,
-        category=ticket_data.category.value
+        category=ticket_data.category.value,
+        order_id=ticket_data.order_id
     )
 
     db.add(new_ticket)
