@@ -12,7 +12,9 @@ from langgraph.graph.message import add_messages
 # pyrefly: ignore[missing-import]
 from langgraph.prebuilt import ToolNode, tools_condition
 # pyrefly: ignore[missing-import]
-from langgraph.checkpoint.memory import InMemorySaver
+import sqlite3
+from pathlib import Path
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import interrupt, Command
 from langchain_core.tools import InjectedToolCallId
 from langchain_core.runnables import RunnableConfig
@@ -82,18 +84,22 @@ def request_refund(
     )
 
     return result
-
+    
 @tool
 def escalate_issue(
     customer_name: str,
     customer_email: str,
     subject: str,
     description: str,
+    tool_call_id: Annotated[str, InjectedToolCallId],
+    config: RunnableConfig,
     category: str = "general",
     order_id: Optional[str] = None
 ) -> dict:
     """Create a support ticket for an unresolved customer issue.
     Include the order ID when the issue is related to an order."""
+
+    thread_id = config["configurable"]["thread_id"]
 
     return create_support_ticket(
         customer_name=customer_name,
@@ -101,7 +107,8 @@ def escalate_issue(
         subject=subject,
         description=description,
         category=category,
-        order_id=order_id
+        order_id=order_id,
+        operation_id=f"{thread_id}:{tool_call_id}"
     )
 
 tools = [
@@ -194,12 +201,16 @@ builder.add_conditional_edges(
 )
 builder.add_edge("tools", "chatbot")
 
-memory = InMemorySaver()
+DB_PATH = Path(__file__).resolve().parents[2] / "checkpoints.db"
 
-graph = builder.compile(
-    checkpointer = memory
+conn = sqlite3.connect(
+    str(DB_PATH),
+    check_same_thread=False
 )
 
+memory = SqliteSaver(conn)
+
+graph = builder.compile(checkpointer=memory)
 #Generate response
 def generate_response(message: str, thread_id: str):
     config = {

@@ -7,6 +7,8 @@ from sqlalchemy.sql import func
 from typing import Optional
 from sqlalchemy.exc import IntegrityError
 from app.models.ticket import Ticket
+import re
+from app.schemas.ticket import TicketCategory
 
 def get_order_details(order_id: str):
     """Retrieve order details from the MySQL database."""
@@ -187,9 +189,45 @@ def create_support_ticket(
     subject: str,
     description: str,
     category: str = "general",
-    order_id: Optional[str] = None
+    order_id: Optional[str] = None,
+    operation_id: Optional[str] = None
 ):
+    customer_name = customer_name.strip()
+    customer_email = customer_email.strip()
+    subject = subject.strip()
+    description = description.strip()
+    category = category.strip().lower()
+
+    if not customer_name:
+        return {"error": "Customer name is required"}
+
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", customer_email):
+        return {"error": "Invalid email address"}
+
+    if not subject:
+        return {"error": "Subject is required"}
+
+    if not description:
+        return {"error": "Description is required"}
+
+    valid_categories = {item.value for item in TicketCategory}
+
+    if category not in valid_categories:
+        return {"error": "Invalid ticket category"}
+
     with SessionLocal() as db:
+
+        if operation_id is not None:
+            existing = db.query(Ticket).filter(
+                Ticket.operation_id == operation_id
+            ).first()
+
+            if existing:
+                return {
+                    "ticket_id": existing.id,
+                    "order_id": existing.order_id,
+                    "status": existing.status
+                }
 
         if order_id is not None:
             order_id = order_id.strip().upper()
@@ -208,11 +246,28 @@ def create_support_ticket(
             description=description,
             category=category,
             order_id=order_id,
+            operation_id=operation_id,
             status="open"
         )
 
         db.add(ticket)
-        db.commit()
+
+        try:
+            db.commit()
+
+        except IntegrityError:
+            db.rollback()
+
+            if operation_id is None:
+                raise
+
+            ticket = db.query(Ticket).filter(
+                Ticket.operation_id == operation_id
+            ).first()
+
+            if ticket is None:
+                raise
+
         db.refresh(ticket)
 
         return {

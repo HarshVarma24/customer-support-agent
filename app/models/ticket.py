@@ -30,3 +30,9 @@ class Ticket(Base):
         nullable=True,
         index=True
     )
+
+    operation_id = Column(
+        String(255),
+        unique=True,
+        nullable=True
+    )
