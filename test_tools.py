@@ -16,7 +16,7 @@ if __name__ == "__main__":
     ))
 
     print(create_support_ticket(
-        **{**data, "category": "unknown"}
+        **{**data, "category": "invalid"}
     ))
 
     print(create_support_ticket(
