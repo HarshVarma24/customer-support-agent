@@ -20,6 +20,9 @@ from langchain_core.tools import InjectedToolCallId
 from langchain_core.runnables import RunnableConfig
 from app.services.tools import create_support_ticket
 from typing import Optional
+import json
+from langchain_core.messages import ToolMessage, HumanMessage
+import re
 
 from app.services.tools import (
     get_order_details,
@@ -211,6 +214,7 @@ conn = sqlite3.connect(
 memory = SqliteSaver(conn)
 
 graph = builder.compile(checkpointer=memory)
+
 #Generate response
 def generate_response(message: str, thread_id: str):
     config = {
@@ -232,20 +236,97 @@ def generate_response(message: str, thread_id: str):
 
     return process_result(result, thread_id)
 
+def get_verified_response(messages):
+
+    for message in reversed(messages):
+
+        if isinstance(message, HumanMessage):
+            break
+
+        if not isinstance(message, ToolMessage):
+            continue
+
+        try:
+            data = json.loads(message.content)
+        except (ValueError, TypeError):
+            continue
+
+        if not isinstance(data, dict):
+            continue
+
+        if "error" in data:
+            if message.name == "escalate_issue":
+                return f"Support ticket creation failed: {data['error']}."
+
+            if message.name == "request_refund":
+                return f"Refund request failed: {data['error']}."
+
+            continue
+
+        if message.name == "request_refund":
+
+            if data.get("eligible") is False:
+                return (
+                    f"Refund request cannot proceed: "
+                    f"{data['reason']}"
+                )
+
+        if "eligible" in data and data["eligible"] is None:
+            return (
+                f"Refund eligibility could not be determined: "
+                f"{data['reason']}"
+            )
+
+        if "refund_id" in data:
+            status = data.get("status")
+
+            if status in ("approved", "rejected"):
+                return (
+                    f"Refund request #{data['refund_id']} "
+                    f"has been {status}. "
+                    "No actual payment has been processed."
+                )
+
+    return None
+
+def contains_action_claim(response: str) -> bool:
+
+    patterns = [
+        r"ticket\b.{0,80}\b(created|recorded|raised)",
+        r"refund\b.{0,80}\b(approved|processed|issued)",
+        r"issue\b.{0,80}\bescalated"
+    ]
+
+    return any(
+        re.search(pattern, response, re.IGNORECASE)
+        for pattern in patterns
+    )
 
 def process_result(result: dict, thread_id: str):
 
-    if "__interrupt__" in result:
+    if result.get("__interrupt__"):
         return {
             "status": "pending_approval",
             "thread_id": thread_id,
             "approval_request": result["__interrupt__"][0].value
         }
 
+    verified_response = get_verified_response(
+        result["messages"]
+    )
+
+    response = verified_response or result["messages"][-1].content
+
+    if verified_response is None and contains_action_claim(response):
+        response = (
+            "I cannot verify that the requested action "
+            "was completed. Please try again."
+        )
+
     return {
         "status": "completed",
         "thread_id": thread_id,
-        "response": result["messages"][-1].content
+        "response": response
     }
 
 def resume_response(thread_id: str, approved: bool):
