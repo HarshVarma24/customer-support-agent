@@ -15,3 +15,6 @@ class ChatResponse(BaseModel):
 class ApprovalRequest(BaseModel):
     thread_id: str
     approved: StrictBool
+
+class RecoveryRequest(BaseModel):
+    thread_id: str

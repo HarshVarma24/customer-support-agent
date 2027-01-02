@@ -217,23 +217,37 @@ graph = builder.compile(checkpointer=memory)
 
 #Generate response
 def generate_response(message: str, thread_id: str):
+
     config = {
         "configurable": {"thread_id": thread_id},
         "recursion_limit": 15
     }
 
-    if graph.get_state(config).next:
+    state = graph.get_state(config)
+
+    if state.next:
+
+        for task in state.tasks:
+            if task.interrupts:
+                return {
+                    "status": "pending_approval",
+                    "thread_id": thread_id,
+                    "approval_request": task.interrupts[0].value
+                }
+
         return {
             "status": "pending",
             "thread_id": thread_id,
-            "message": "An existing workflow requires attention."
+            "message": (
+                "Previous execution is incomplete. "
+                "Workflow recovery is required."
+            )
         }
 
     result = graph.invoke(
         {"messages": [("human", message)]},
         config=config
     )
-
     return process_result(result, thread_id)
 
 def get_verified_response(messages):
@@ -345,6 +359,25 @@ def resume_response(thread_id: str, approved: bool):
         Command(resume=approved),
         config=config
     )
+
+    return process_result(result, thread_id)
+
+def recover_response(thread_id: str):
+
+    config = {
+        "configurable": {"thread_id": thread_id},
+        "recursion_limit": 15
+    }
+
+    state = graph.get_state(config)
+
+    if not state.next:
+        raise ValueError("No incomplete workflow found.")
+
+    if any(task.interrupts for task in state.tasks):
+        raise ValueError("Workflow requires human approval.")
+
+    result = graph.invoke(None, config=config)
 
     return process_result(result, thread_id)
 
