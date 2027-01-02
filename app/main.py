@@ -1,4 +1,3 @@
-
 # pyrefly: ignore[missing-import]
 from fastapi import FastAPI
 from app.database import Base, engine
@@ -6,6 +5,7 @@ from app.models.ticket import Ticket
 from app.routes.tickets import router as ticket_router
 from app.routes.chat import router as chat_router
 from app.models.refund_request import RefundRequest
+from app.models.user import User
 
 app = FastAPI(
     title="Customer Support Resolution Agent",
